@@ -1,0 +1,105 @@
+from __future__ import annotations
+import hashlib, json, re
+from datetime import datetime
+from urllib.parse import urlparse
+import pandas as pd, requests
+from bs4 import BeautifulSoup
+from sqlalchemy import select
+from .db import SessionLocal, Listing, Source, PriceHistory, get_settings
+from .scoring import ScoreInput, score_listing
+
+UA = {"User-Agent": "Mozilla/5.0 ScoutAcquisition/1.0"}
+
+def make_external_id(source: str, url: str, title: str) -> str:
+    return hashlib.sha256(f"{source}|{url}|{title}".encode("utf-8", "ignore")).hexdigest()
+
+def _num(v, integer=False):
+    try:
+        if isinstance(v, str): v = v.replace("€", "").replace(" ", "").replace(",", ".")
+        return int(float(v or 0)) if integer else float(v or 0)
+    except (TypeError, ValueError): return 0
+
+def upsert_listing(data: dict) -> tuple[Listing, bool]:
+    settings = get_settings()
+    source = str(data.get("source") or "manual")
+    title = str(data.get("title") or "Sans titre").strip()
+    url = str(data.get("url") or "").strip()
+    external_id = str(data.get("external_id") or make_external_id(source, url, title))
+    with SessionLocal() as db:
+        obj = db.scalar(select(Listing).where(Listing.external_id == external_id))
+        created = obj is None
+        obj = obj or Listing(external_id=external_id, source=source, title=title, url=url)
+        for key in ["category", "location", "description", "status", "make", "model", "engine_name", "fuel", "gearbox", "critair", "seller", "phone", "notes"]:
+            if data.get(key) not in (None, ""): setattr(obj, key, str(data[key]))
+        old_price = float(obj.price or 0)
+        for key in ["price", "volume_m3", "total_estimated_cost", "market_value", "negotiation_ceiling"]:
+            if key in data: setattr(obj, key, _num(data.get(key)))
+        for key in ["mileage", "year", "payload_kg", "ptac_kg", "length_mm", "width_mm", "height_mm"]:
+            if key in data: setattr(obj, key, _num(data.get(key), True))
+        if not obj.total_estimated_cost and obj.price:
+            extras = sum(float(settings.get(k, 0)) for k in ["estimated_transport", "estimated_repairs", "estimated_admin"])
+            obj.total_estimated_cost = obj.price + extras
+        result = score_listing(ScoreInput(category=obj.category, price=obj.price, mileage=obj.mileage, year=obj.year,
+            volume_m3=obj.volume_m3, payload_kg=obj.payload_kg, total_estimated_cost=obj.total_estimated_cost,
+            market_value=obj.market_value, has_url=bool(obj.url), description_length=len(obj.description or ""),
+            ptac_kg=obj.ptac_kg, critair=obj.critair), settings)
+        obj.score, obj.score_details, obj.recommendation = result.score, " • ".join(result.details), result.recommendation
+        if not obj.negotiation_ceiling: obj.negotiation_ceiling = result.negotiation_ceiling
+        obj.updated_at = datetime.utcnow()
+        db.add(obj); db.flush()
+        if obj.price and (created or abs(old_price-obj.price) > 0.01):
+            db.add(PriceHistory(listing_id=obj.id, price=obj.price, note="création" if created else "mise à jour"))
+        db.commit(); db.refresh(obj)
+        return obj, created
+
+def import_csv(file) -> dict:
+    df = pd.read_csv(file)
+    if not {"title", "url"}.issubset(df.columns): raise ValueError("Colonnes obligatoires : title et url")
+    created = updated = 0
+    for _, row in df.fillna("").iterrows():
+        _, new = upsert_listing(row.to_dict()); created += int(new); updated += int(not new)
+    return {"créées": created, "mises à jour": updated, "total": len(df)}
+
+def extract_url(url: str, category="vehicule") -> dict:
+    r = requests.get(url, headers=UA, timeout=20); r.raise_for_status()
+    soup = BeautifulSoup(r.text, "html.parser")
+    title = (soup.find("meta", property="og:title") or {}).get("content") or (soup.title.string if soup.title else url)
+    desc = (soup.find("meta", property="og:description") or {}).get("content") or ""
+    data = {"source": urlparse(url).netloc, "title": title.strip(), "url": url, "description": desc, "category": category}
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            obj = json.loads(script.string or "null")
+            candidates = obj if isinstance(obj, list) else [obj]
+            for c in candidates:
+                if not isinstance(c, dict): continue
+                offers = c.get("offers") or {}
+                if isinstance(offers, list): offers = offers[0] if offers else {}
+                if offers.get("price"): data["price"] = offers["price"]
+                data["title"] = c.get("name") or data["title"]
+                data["description"] = c.get("description") or data["description"]
+        except Exception: pass
+    text = soup.get_text(" ", strip=True)
+    if "price" not in data:
+        m = re.search(r"(\d[\d\s]{2,8})\s*€", text)
+        if m: data["price"] = m.group(1)
+    return data
+
+def fetch_rss_source(source: Source) -> dict:
+    import feedparser
+    parsed = feedparser.parse(source.endpoint); created = updated = 0
+    for e in parsed.entries:
+        _, new = upsert_listing({"source": source.name, "title": e.get("title", "Sans titre"), "url": e.get("link", ""),
+            "description": e.get("summary", ""), "category": source.category})
+        created += int(new); updated += int(not new)
+    return {"source": source.name, "créées": created, "mises à jour": updated, "entrées": len(parsed.entries)}
+
+def run_enabled_sources() -> list[dict]:
+    with SessionLocal() as db: sources = list(db.scalars(select(Source).where(Source.enabled.is_(True))).all())
+    results=[]
+    for s in sources:
+        try: result = fetch_rss_source(s) if s.kind == "rss" else {"source":s.name,"erreur":"type non pris en charge"}
+        except Exception as exc: result={"source":s.name,"erreur":str(exc)}
+        results.append(result)
+        with SessionLocal() as db:
+            obj=db.get(Source,s.id); obj.last_run_at=datetime.utcnow(); obj.last_result=json.dumps(result,ensure_ascii=False); db.commit()
+    return results

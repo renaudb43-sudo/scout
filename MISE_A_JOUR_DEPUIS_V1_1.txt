@@ -1,0 +1,10 @@
+MISE À JOUR DEPUIS SCOUT V1.1
+
+1. Fermez Scout et la fenêtre noire.
+2. Dans votre ancien dossier Scout, copiez le fichier data\scout.db dans un endroit sûr.
+3. Décompressez Scout V1.2 dans un nouveau dossier.
+4. Copiez votre ancien fichier scout.db dans le dossier data du nouveau Scout V1.2.
+5. Double-cliquez sur LANCER_SCOUT.bat.
+6. Scout ajoutera automatiquement les nouvelles colonnes sans effacer les annonces.
+
+Si votre base est encore vide, vous pouvez simplement utiliser le nouveau dossier sans copier scout.db.

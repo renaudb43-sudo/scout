@@ -1,0 +1,4 @@
+title,url,source,category,location,price,mileage,year,volume_m3,payload_kg,total_estimated_cost,market_value,description
+Renault Master L3H2 2017,https://example.com/master,exemple,fourgon,Lyon,11900,178000,2017,13,1150,14500,17000,"Fourgon grand volume avec entretien documenté, contrôle technique récent et dimensions compatibles avec un laboratoire compact."
+Iveco Daily caisse 2015,https://example.com/iveco,exemple,camion-labo,Tours,14500,195000,2015,17,1250,17800,22000,"Caisse grand volume, charge utile annoncée élevée, état intérieur à contrôler et potentiel d'aménagement important."
+Food truck équipé ancien,https://example.com/foodtruck,exemple,food-truck,Bordeaux,26000,240000,2010,12,550,31000,28000,"Food truck déjà équipé mais charge utile faible et coût complet probablement supérieur à la valeur de marché."
