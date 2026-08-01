@@ -7,6 +7,9 @@ from sqlalchemy import select
 
 from scout.db import (init_db, SessionLocal, Listing, Source, PriceHistory, Visit,
                       get_settings, save_settings, backup_database)
+from scout.logging import configure_logging
+
+configure_logging()
 from scout.ingest import import_csv, run_enabled_sources, upsert_listing, extract_url
 from scout.scoring import ScoreInput, score_listing
 

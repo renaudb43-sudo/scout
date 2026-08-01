@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 
 from .models import AcquisitionProfile, VehicleCandidate
+
+logger = logging.getLogger(__name__)
 
 
 VEHICLE_CATEGORIES = {"vehicule", "camion-labo", "fourgon", "food-truck", "camion-frigo"}
@@ -34,6 +37,7 @@ def _clamp(value: float, minimum: float, maximum: float) -> float:
 
 
 def score_vehicle(candidate: VehicleCandidate, profile: AcquisitionProfile) -> ScoreBreakdown:
+    logger.debug("Scoring candidate=%s profile=%s", candidate, profile)
     factors: list[ScoreFactor] = []
     missing: list[str] = []
     score = 40.0
@@ -169,7 +173,7 @@ def score_vehicle(candidate: VehicleCandidate, profile: AcquisitionProfile) -> S
     elif candidate.price > 0 and score >= 80:
         ceiling = round(candidate.price * 0.94, -2)
 
-    return ScoreBreakdown(
+    result = ScoreBreakdown(
         score=score,
         confidence=confidence,
         recommendation=recommendation,
@@ -177,3 +181,5 @@ def score_vehicle(candidate: VehicleCandidate, profile: AcquisitionProfile) -> S
         factors=tuple(factors),
         missing_information=tuple(dict.fromkeys(missing)),
     )
+    logger.info("Score computed", extra={"score": result.score, "confidence": result.confidence, "recommendation": result.recommendation})
+    return result
