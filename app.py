@@ -10,8 +10,18 @@ from scout.db import (init_db, SessionLocal, Listing, Source, PriceHistory, Visi
 from scout.logging import configure_logging
 
 configure_logging()
+from scout.alerts import send_email_alerts
 from scout.ingest import import_csv, run_enabled_sources, upsert_listing, extract_url
 from scout.scoring import ScoreInput, score_listing
+from scout.veille import (
+    build_run_summary,
+    build_source_rows,
+    count_active_sources,
+    format_priority_rows,
+    get_alert_threshold,
+    get_priority_opportunities,
+    is_email_alert_enabled,
+)
 
 init_db()
 st.set_page_config(page_title="Scout — Assistant d'acquisition", page_icon="🔎", layout="wide")
@@ -89,10 +99,52 @@ if page=="Tableau de bord":
 
 elif page=="Veille maintenant":
     st.subheader("Lancer la veille configurée")
+    active_sources = count_active_sources()
+    if active_sources == 0:
+        st.warning("Aucune source RSS active n’est configurée. Ajoutez une source dans l’onglet Sources pour lancer la veille.")
     if st.button("Lancer toutes les sources",type="primary"):
-        with st.spinner("Analyse en cours..."): result=run_enabled_sources(); refresh()
-        st.success("Veille terminée"); st.json(result)
-    st.info("La veille automatique dépend des flux RSS ajoutés. Pour les autres plateformes, utilisez leur alerte officielle puis importez l’annonce ou son URL.")
+        start = datetime.utcnow()
+        with st.spinner("Analyse en cours..."):
+            results = run_enabled_sources()
+            refresh()
+        end = datetime.utcnow()
+        summary = build_run_summary(results, active_sources, start, end)
+        st.success("Veille terminée")
+        st.markdown("### Résumé de la veille")
+        cols = st.columns(4)
+        cols[0].metric("Sources configurées", summary["configured_sources"])
+        cols[1].metric("Sources exécutées", summary["executed_sources"])
+        cols[2].metric("Sources réussies", summary["success_count"])
+        cols[3].metric("Sources en erreur", summary["error_count"])
+        cols = st.columns(4)
+        cols[0].metric("Annonces créées", summary["created_total"])
+        cols[1].metric("Annonces mises à jour", summary["updated_total"])
+        cols[2].metric("Heure de début", summary["start"].strftime("%Y-%m-%d %H:%M:%S UTC"))
+        cols[3].metric("Heure de fin", summary["end"].strftime("%Y-%m-%d %H:%M:%S UTC"))
+        st.write(f"Durée totale : **{summary['duration_seconds']} secondes**")
+        st.markdown("### Résultat par source")
+        if results:
+            source_rows = build_source_rows(results)
+            st.dataframe(source_rows, use_container_width=True, hide_index=True)
+        else:
+            st.info("Aucune source n’a été exécutée.")
+        st.markdown("### Opportunités prioritaires")
+        threshold = get_alert_threshold()
+        priority_listings = get_priority_opportunities(threshold)
+        if priority_listings:
+            priority_rows = format_priority_rows(priority_listings)
+            if priority_rows:
+                st.dataframe(priority_rows, use_container_width=True, hide_index=True)
+        else:
+            st.info("Aucune opportunité prioritaire détectée.")
+        if is_email_alert_enabled():
+            if st.button("Envoyer les alertes e-mail maintenant"):
+                count = send_email_alerts()
+                if count:
+                    st.success(f"{count} e-mail(s) d’alerte envoyés.")
+                else:
+                    st.info("Aucun e-mail envoyé.")
+    st.info("La veille dépend des flux RSS ajoutés. Pour les autres plateformes, utilisez leur alerte officielle puis importez l’annonce ou son URL.")
     queries={"Fourgons 12–17 m³":"fourgon utilitaire L3H2 L4H3 occasion 15000 euros","Camions frigorifiques":"camion frigorifique 3.5t occasion",
              "Food trucks":"food truck occasion à réaménager","Enchères":"vente enchères utilitaire fourgon camion magasin","Matériel":"liquidation judiciaire matériel boulangerie restauration"}
     cols=st.columns(2)
