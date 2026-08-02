@@ -33,6 +33,19 @@ def test_upsert_detects_duplicates(tmp_path, monkeypatch):
         assert len(rows) == 1
 
 
+def test_upsert_logging_uses_non_reserved_extra_fields(tmp_path, monkeypatch, caplog):
+    sdb, ingest, _ = setup_db(tmp_path, monkeypatch)
+    data = {"title": "Log test", "url": "http://example.invalid/log", "price": 1000, "external_id": "EID-LOG"}
+    with caplog.at_level("INFO", logger="scout.ingest"):
+        ingest.upsert_listing(data)
+    assert any("Upsert listing" in record.message for record in caplog.records)
+    record = next(record for record in caplog.records if record.message == "Upsert listing")
+    assert hasattr(record, "external_id")
+    assert hasattr(record, "created_listing")
+    assert record.created_listing is True or record.created_listing is False
+    assert record.external_id == "EID-LOG"
+
+
 def test_price_history_is_recorded_on_change(tmp_path, monkeypatch):
     sdb, ingest, _ = setup_db(tmp_path, monkeypatch)
     data = {"title": "T", "url": "http://example.invalid/2", "price": 2000, "external_id": "EID-2"}

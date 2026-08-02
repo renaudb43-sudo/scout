@@ -24,6 +24,10 @@ class ScoreInput:
     ptac_kg: int = 0
     critair: str = ""
     visit_quality: float = 0
+    fuel: str = ""
+    length_mm: int = 0
+    width_mm: int = 0
+    height_mm: int = 0
 
 
 @dataclass
@@ -34,6 +38,8 @@ class ScoreResult:
     negotiation_ceiling: float
     confidence: float = 0
     missing_information: list[str] | None = None
+    detail_items: list[dict[str, object]] | None = None
+    summary_lines: list[str] | None = None
 
 
 def _float(settings: dict[str, str], key: str, default: float) -> float:
@@ -71,6 +77,10 @@ def score_listing(x: ScoreInput, settings: dict[str, str]) -> ScoreResult:
         description_length=x.description_length,
         has_url=x.has_url,
         visit_quality=x.visit_quality,
+        fuel=x.fuel,
+        length_mm=x.length_mm,
+        width_mm=x.width_mm,
+        height_mm=x.height_mm,
     )
     result = score_vehicle(candidate, profile)
     return ScoreResult(
@@ -80,4 +90,6 @@ def score_listing(x: ScoreInput, settings: dict[str, str]) -> ScoreResult:
         negotiation_ceiling=result.negotiation_ceiling,
         confidence=result.confidence,
         missing_information=list(result.missing_information),
+        detail_items=result.detail_items,
+        summary_lines=result.summary_lines,
     )

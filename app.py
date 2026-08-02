@@ -33,20 +33,45 @@ def refresh(): st.cache_data.clear()
 def listing_label(i):
     df=load_df(); row=df[df.id==i].iloc[0]; return f"#{i} — {row['titre']} — {money(row['prix'])} — {row['score']}/100"
 
-def rescore(obj, db):
-    s=get_settings(); visits=list(db.scalars(select(Visit).where(Visit.listing_id==obj.id)).all())
-    quality=0
+def build_score_input(obj, db):
+    visits = list(db.scalars(select(Visit).where(Visit.listing_id == obj.id)).all())
+    quality = 0
     if visits:
-        v=visits[-1]; quality=((v.mechanical_score+v.body_score+v.interior_score)/3-5)*1.6
-        if not v.documents_ok: quality-=2
-    r=score_listing(ScoreInput(category=obj.category,price=obj.price,mileage=obj.mileage,year=obj.year,
-        volume_m3=obj.volume_m3,payload_kg=obj.payload_kg,total_estimated_cost=obj.total_estimated_cost,
-        market_value=obj.market_value,has_url=bool(obj.url),description_length=len(obj.description or ""),
-        ptac_kg=obj.ptac_kg,critair=obj.critair,visit_quality=quality),s)
-    obj.score=r.score; obj.score_details=" • ".join(r.details); obj.recommendation=r.recommendation
-    if not obj.negotiation_ceiling: obj.negotiation_ceiling=r.negotiation_ceiling
+        v = visits[-1]
+        quality = ((v.mechanical_score + v.body_score + v.interior_score) / 3 - 5) * 1.6
+        if not v.documents_ok:
+            quality -= 2
+    return ScoreInput(
+        category=obj.category,
+        price=obj.price,
+        mileage=obj.mileage,
+        year=obj.year,
+        volume_m3=obj.volume_m3,
+        payload_kg=obj.payload_kg,
+        total_estimated_cost=obj.total_estimated_cost,
+        market_value=obj.market_value,
+        has_url=bool(obj.url),
+        description_length=len(obj.description or ""),
+        ptac_kg=obj.ptac_kg,
+        critair=obj.critair,
+        visit_quality=quality,
+        fuel=obj.fuel,
+        length_mm=obj.length_mm,
+        width_mm=obj.width_mm,
+        height_mm=obj.height_mm,
+    )
 
-page=st.sidebar.radio("Navigation",["Tableau de bord","Veille maintenant","Annonces","Fiche dossier","Ajouter / importer","Comparer","Sources","Maintenance","Paramètres","Guide"])
+
+def rescore(obj, db):
+    s = get_settings()
+    r = score_listing(build_score_input(obj, db), s)
+    obj.score = r.score
+    obj.score_details = " • ".join(r.details)
+    obj.recommendation = r.recommendation
+    if not obj.negotiation_ceiling:
+        obj.negotiation_ceiling = r.negotiation_ceiling
+
+page = st.sidebar.radio("Navigation",["Tableau de bord","Veille maintenant","Annonces","Fiche dossier","Ajouter / importer","Comparer","Sources","Maintenance","Paramètres","Guide"])
 
 if page=="Tableau de bord":
     df=load_df(); c1,c2,c3,c4,c5=st.columns(5)
@@ -101,6 +126,27 @@ elif page=="Fiche dossier":
                 st.write(f"**Localisation :** {x.location or '—'} — **Vendeur :** {x.seller or '—'} — **Téléphone :** {x.phone or '—'}")
                 if x.url: st.link_button("Ouvrir l’annonce",x.url)
                 st.write(x.description or "Aucune description.")
+                score_result = score_listing(build_score_input(x, db), get_settings())
+                st.markdown("### Analyse du score")
+                status_badge = {
+                    "positif": "✔️ Positif",
+                    "neutre": "➖ Neutre",
+                    "négatif": "❌ Négatif",
+                    "inconnu": "❓ Inconnu",
+                }
+                score_rows = []
+                for item in score_result.detail_items:
+                    score_rows.append({
+                        "Critère": item["label"],
+                        "Points": item["points"],
+                        "Maximum": item["max_points"],
+                        "Statut": status_badge.get(item.get("status", "").lower(), item.get("status", "")),
+                        "Explication": item["reason"],
+                    })
+                if score_rows:
+                    st.dataframe(pd.DataFrame(score_rows), use_container_width=True, hide_index=True)
+                else:
+                    st.info("Aucun critère de score disponible.")
             with tabs[1]:
                 with st.form("edit"):
                     title=st.text_input("Titre",x.title); url=st.text_input("URL",x.url); category=st.selectbox("Catégorie",CATS,index=CATS.index(x.category) if x.category in CATS else 0)
@@ -174,6 +220,16 @@ elif page=="Comparer":
         if chosen:
             cols=["id","score","titre","prix","coût total","valeur marché","plafond conseillé","km","année","volume m³","charge utile kg","PTAC kg","recommandation","url"]
             st.dataframe(df[df.id.isin(chosen)][cols].set_index("id").T,use_container_width=True,column_config={"url":st.column_config.LinkColumn("Lien")})
+            with SessionLocal() as db:
+                for listing_id in chosen:
+                    x = db.get(Listing, int(listing_id))
+                    if x is None:
+                        continue
+                    result = score_listing(build_score_input(x, db), get_settings())
+                    with st.expander(f"Détails du score pour #{x.id} – {x.title}"):
+                        st.write(f"**Score total :** {result.score}/100 — {result.recommendation}")
+                        for line in result.summary_lines:
+                            st.write(f"- {line}")
 
 elif page=="Sources":
     st.write("Ajoutez des flux RSS officiels ou issus de vos propres alertes.")

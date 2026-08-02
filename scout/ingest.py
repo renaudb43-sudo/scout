@@ -56,6 +56,9 @@ def upsert_listing(data: dict) -> tuple[Listing, bool]:
             description_length=len(obj.description or ""),
             ptac_kg=int(obj.ptac_kg or 0),
             critair=obj.critair or "",
+            length_mm=int(obj.length_mm or 0),
+            width_mm=int(obj.width_mm or 0),
+            height_mm=int(obj.height_mm or 0),
         ), settings)
         obj.score, obj.score_details, obj.recommendation = result.score, " • ".join(result.details), result.recommendation
         if not obj.negotiation_ceiling: obj.negotiation_ceiling = result.negotiation_ceiling
@@ -64,7 +67,10 @@ def upsert_listing(data: dict) -> tuple[Listing, bool]:
         if obj.price and (created or abs(old_price-obj.price) > 0.01):
             db.add(PriceHistory(listing_id=obj.id, price=obj.price, note="création" if created else "mise à jour"))
         db.commit(); db.refresh(obj)
-        logger.info("Upsert listing", extra={"external_id": external_id, "created": created, "price": obj.price})
+        logger.info(
+            "Upsert listing",
+            extra={"external_id": external_id, "created_listing": created, "price": obj.price},
+        )
         return obj, created
 
 def import_csv(file) -> dict:

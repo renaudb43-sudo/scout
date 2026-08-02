@@ -33,3 +33,7 @@ class VehicleCandidate:
     description_length: int = 0
     has_url: bool = True
     visit_quality: float = 0
+    fuel: str = ""
+    length_mm: int = 0
+    width_mm: int = 0
+    height_mm: int = 0
