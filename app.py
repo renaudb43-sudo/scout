@@ -285,6 +285,7 @@ elif page=="Comparer":
 
 elif page=="Sources":
     st.write("Ajoutez des flux RSS officiels ou issus de vos propres alertes.")
+    st.write("Déposez vos alertes Leboncoin au format .eml dans data/inbox/leboncoin, puis lancez la veille.")
     with st.form("source"):
         name=st.text_input("Nom"); endpoint=st.text_input("URL RSS"); category=st.selectbox("Catégorie",CATS)
         if st.form_submit_button("Ajouter"):

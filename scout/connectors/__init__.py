@@ -2,11 +2,13 @@ from __future__ import annotations
 from typing import Any, Type
 
 from .base import Connector, ConnectorConfig
+from .leboncoin_email import LeboncoinEmailConnector
 from .rss import RSSConnector
 
 
 _CONNECTOR_REGISTRY: dict[str, Type[Connector]] = {
     "rss": RSSConnector,
+    "leboncoin_email": LeboncoinEmailConnector,
 }
 
 
