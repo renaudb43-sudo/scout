@@ -9,7 +9,7 @@ from .db import SessionLocal, Listing, Source, get_settings
 
 def count_active_sources() -> int:
     with SessionLocal() as db:
-        sources = list(db.scalars(select(Source).where(Source.enabled.is_(True), Source.kind == "rss")).all())
+        sources = list(db.scalars(select(Source).where(Source.enabled.is_(True))).all())
     return len(sources)
 
 

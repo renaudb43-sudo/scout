@@ -6,6 +6,7 @@ import logging
 import pandas as pd, requests
 from bs4 import BeautifulSoup
 from sqlalchemy import select
+from .connectors import create_connector
 from .db import SessionLocal, Listing, Source, PriceHistory, get_settings, utcnow
 from .scoring import ScoreInput, score_listing
 
@@ -113,23 +114,38 @@ def extract_url(url: str, category="vehicule") -> dict:
         if m: data["price"] = m.group(1)
     return data
 
-def fetch_rss_source(source: Source) -> dict:
-    import feedparser
-    parsed = feedparser.parse(source.endpoint); created = updated = 0
-    for e in parsed.entries:
-        _, new = upsert_listing({"source": source.name, "title": e.get("title", "Sans titre"), "url": e.get("link", ""),
-            "description": e.get("summary", ""), "category": source.category})
-        created += int(new); updated += int(not new)
-    result = {"source": source.name, "créées": created, "mises à jour": updated, "entrées": len(parsed.entries)}
-    logger.info("Fetched RSS source", extra=result)
+def fetch_source(source: Source) -> dict:
+    connector = create_connector(source)
+    if connector is None:
+        return {"source": source.name, "type": source.kind, "erreur": "type non pris en charge"}
+
+    items = connector.fetch()
+    created = updated = 0
+    for item in items:
+        _, new = upsert_listing(item)
+        created += int(new)
+        updated += int(not new)
+
+    result = {
+        "source": source.name,
+        "type": source.kind,
+        "créées": created,
+        "mises à jour": updated,
+        "entrées": len(items),
+    }
+    logger.info("Fetched source", extra=result)
     return result
+
+
+def fetch_rss_source(source: Source) -> dict:
+    return fetch_source(source)
 
 def run_enabled_sources() -> list[dict]:
     with SessionLocal() as db: sources = list(db.scalars(select(Source).where(Source.enabled.is_(True))).all())
     results=[]
     for s in sources:
         try:
-            result = fetch_rss_source(s) if s.kind == "rss" else {"source": s.name, "erreur": "type non pris en charge"}
+            result = fetch_source(s)
         except Exception as exc:
             logger.exception("Error while fetching source %s", s.name)
             result = {"source": s.name, "erreur": str(exc)}
