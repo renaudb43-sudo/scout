@@ -7,3 +7,4 @@ __pycache__/
 Thumbs.db
 data/scout.db
 data/backups/
+data/scout.log
