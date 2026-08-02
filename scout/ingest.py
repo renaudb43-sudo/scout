@@ -1,12 +1,12 @@
 from __future__ import annotations
 import hashlib, json, re
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 import logging
 import pandas as pd, requests
 from bs4 import BeautifulSoup
 from sqlalchemy import select
-from .db import SessionLocal, Listing, Source, PriceHistory, get_settings
+from .db import SessionLocal, Listing, Source, PriceHistory, get_settings, utcnow
 from .scoring import ScoreInput, score_listing
 
 logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ def upsert_listing(data: dict) -> tuple[Listing, bool]:
         ), settings)
         obj.score, obj.score_details, obj.recommendation = result.score, " • ".join(result.details), result.recommendation
         if not obj.negotiation_ceiling: obj.negotiation_ceiling = result.negotiation_ceiling
-        obj.updated_at = datetime.utcnow()
+        obj.updated_at = utcnow()
         db.add(obj); db.flush()
         if obj.price and (created or abs(old_price-obj.price) > 0.01):
             db.add(PriceHistory(listing_id=obj.id, price=obj.price, note="création" if created else "mise à jour"))
@@ -129,5 +129,8 @@ def run_enabled_sources() -> list[dict]:
             result = {"source": s.name, "erreur": str(exc)}
         results.append(result)
         with SessionLocal() as db:
-            obj=db.get(Source,s.id); obj.last_run_at=datetime.utcnow(); obj.last_result=json.dumps(result,ensure_ascii=False); db.commit()
+            obj = db.get(Source, s.id)
+            obj.last_run_at = utcnow()
+            obj.last_result = json.dumps(result, ensure_ascii=False)
+            db.commit()
     return results

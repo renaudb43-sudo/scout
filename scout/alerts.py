@@ -30,10 +30,15 @@ def send_email_alerts() -> int:
     for x in items:
         body.append(f"{x.score}/100 — {x.title}\n{x.price:.0f} € — {x.location}\n{x.url}\n")
     msg.set_content("\n".join(body))
-    with smtplib.SMTP(os.environ["SCOUT_SMTP_HOST"], int(os.getenv("SCOUT_SMTP_PORT", "587"))) as smtp:
-        smtp.starttls()
-        smtp.login(os.environ["SCOUT_SMTP_USER"], os.environ["SCOUT_SMTP_PASSWORD"])
-        smtp.send_message(msg)
+    try:
+        with smtplib.SMTP(os.environ["SCOUT_SMTP_HOST"], int(os.getenv("SCOUT_SMTP_PORT", "587"))) as smtp:
+            smtp.starttls()
+            smtp.login(os.environ["SCOUT_SMTP_USER"], os.environ["SCOUT_SMTP_PASSWORD"])
+            smtp.send_message(msg)
+    except Exception as exc:
+        logger.exception("SMTP error while sending alerts")
+        return 0
+
     with SessionLocal() as db:
         for item in items:
             obj = db.get(Listing, item.id)
